@@ -1,6 +1,22 @@
 const std = @import("std");
 
-const Tag = enum(u8) { con, dup, era, dum };
+const Tag = enum(u8) {
+    nil,
+    con,
+    dup,
+    era,
+    dum,
+
+    fn to_string(tag: Tag) []const u8 {
+        switch (tag) {
+            .con => return "con",
+            .dup => return "dup",
+            .era => return "era",
+            .dum => return "dum",
+            .nil => return "nil",
+        }
+    }
+};
 
 const MAX_PORTS = 3;
 
@@ -17,7 +33,7 @@ const Agent = struct {
     payload: u61,
     tag: Tag,
 
-    // NOTE(Artur): Assume clockwise port numbering
+    // NOTE(Artur): Clockwise port numbering
     ports: [MAX_PORTS]Port,
 
     pub fn new(tag: Tag) Agent {
@@ -29,6 +45,8 @@ const Agent = struct {
     }
 
     pub fn clear(self: *Agent) void {
+        self.tag = .nil;
+        self.payload = 0;
         self.ports = [_]Port{Port{ .index = 0, .port = 0 }} ** MAX_PORTS;
     }
 };
@@ -101,18 +119,57 @@ const Network = struct {
             const z = try self.add(Agent.new(Tag.dup));
             const w = try self.add(Agent.new(Tag.dup));
 
-            self.link(Port.init(x, 0), Port.init(a, 1));
-            self.link(Port.init(y, 0), Port.init(a, 2));
-            self.link(Port.init(z, 0), Port.init(b, 1));
-            self.link(Port.init(w, 0), Port.init(b, 2));
+            const d1 = first.ports[1].index;
+            const d2 = first.ports[2].index;
+            const d3 = second.ports[1].index;
+            const d4 = second.ports[2].index;
+
+            self.link(Port.init(x, 0), Port.init(d1, 0));
+            self.link(Port.init(y, 0), Port.init(d2, 0));
+            self.link(Port.init(z, 0), Port.init(d3, 0));
+            self.link(Port.init(w, 0), Port.init(d4, 0));
 
             self.link(Port.init(x, 1), Port.init(z, 1));
             self.link(Port.init(y, 2), Port.init(w, 2));
             self.link(Port.init(z, 2), Port.init(y, 1));
             self.link(Port.init(w, 1), Port.init(x, 2));
 
-            first.clear();
-            second.clear();
+            self.clear_agent(a);
+            self.clear_agent(b);
+        }
+    }
+
+    pub fn clear_agent(self: *Network, index: u30) void {
+        const agent = self.get(index);
+
+        for (agent.ports) |port| {
+            if (port.index != index and port.index != 0) {
+                const neighbor = self.get(port.index);
+                for (neighbor.ports[0..]) |*nport| {
+                    if (nport.index == index) {
+                        nport.* = Port.init(0, 0);
+                    }
+                }
+            }
+        }
+
+        agent.clear();
+    }
+
+    pub fn print_net(self: *Network) void {
+        var i: usize = 0;
+        while (i < self.agents.items.len) : (i += 1) {
+            const agent = self.agents.items[i];
+
+            std.debug.print("{d}: .{s} ports={{", .{ i, agent.tag.to_string() });
+
+            var j: usize = 0;
+            while (j < MAX_PORTS) : (j += 1) {
+                const p = agent.ports[j];
+                std.debug.print("{d}:{d}", .{ p.port, p.index });
+                if (j != MAX_PORTS - 1) std.debug.print(",", .{});
+            }
+            std.debug.print("}}\n", .{});
         }
     }
 };
@@ -156,17 +213,12 @@ pub fn main() !void {
     net.link(Port.init(r3i, 0), Port.init(bi, 1));
     net.link(Port.init(r4i, 0), Port.init(bi, 2));
 
-    for (net.agents.items) |xxx| {
-        std.debug.print("{}\n", .{xxx});
-    }
-    std.debug.print("\n", .{});
+    net.print_net();
 
     const cut = net.find_cut(ai) orelse unreachable;
     std.debug.print("{}\n", .{cut});
 
     try net.reduce(cut.first, cut.second);
 
-    for (net.agents.items) |xxx| {
-        std.debug.print("{}\n", .{xxx});
-    }
+    net.print_net();
 }
