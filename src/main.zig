@@ -1,18 +1,36 @@
 const std = @import("std");
 
-const Tag = enum(u3) { con, dup, era };
+const Tag = enum(u8) { con, dup, era, dum };
 
-const MAX_PORTS = 4;
+const MAX_PORTS = 3;
 
 const Port = packed struct {
     port: u2,
     index: u30,
+
+    pub fn init(index: u30, port: u2) Port {
+        return Port{ .port = port, .index = index };
+    }
 };
 
 const Agent = struct {
     payload: u61,
     tag: Tag,
+
+    // NOTE(Artur): Assume clockwise port numbering
     ports: [MAX_PORTS]Port,
+
+    pub fn new(tag: Tag) Agent {
+        return Agent{ .tag = tag, .payload = 0, .ports = [_]Port{Port{ .index = 0, .port = 0 }} ** MAX_PORTS };
+    }
+
+    pub fn new_dummy(payload: u61) Agent {
+        return Agent{ .tag = .dum, .payload = payload, .ports = [_]Port{Port{ .index = 0, .port = 0 }} ** MAX_PORTS };
+    }
+
+    pub fn clear(self: *Agent) void {
+        self.ports = [_]Port{Port{ .index = 0, .port = 0 }} ** MAX_PORTS;
+    }
 };
 
 const Network = struct {
@@ -61,32 +79,94 @@ const Network = struct {
 
         return .{ .first = this, .second = last };
     }
+
+    pub fn reduce(self: *Network, _a: u30, _b: u30) !void {
+        var a = _a;
+        var b = _b;
+        const first = self.get(a);
+        const second = self.get(b);
+
+        std.debug.assert(first.ports[0].index == b and second.ports[0].index == a);
+
+        if (@intFromEnum(second.tag) < @intFromEnum(first.tag)) {
+            std.mem.swap(Agent, first, second);
+            std.mem.swap(u30, &a, &b);
+        }
+
+        std.debug.print("{} {}\n", .{ first.tag, second.tag });
+
+        if (first.tag == Tag.con and second.tag == Tag.dup) {
+            const x = try self.add(Agent.new(Tag.con));
+            const y = try self.add(Agent.new(Tag.con));
+            const z = try self.add(Agent.new(Tag.dup));
+            const w = try self.add(Agent.new(Tag.dup));
+
+            self.link(Port.init(x, 0), Port.init(a, 1));
+            self.link(Port.init(y, 0), Port.init(a, 2));
+            self.link(Port.init(z, 0), Port.init(b, 1));
+            self.link(Port.init(w, 0), Port.init(b, 2));
+
+            self.link(Port.init(x, 1), Port.init(z, 1));
+            self.link(Port.init(y, 2), Port.init(w, 2));
+            self.link(Port.init(z, 2), Port.init(y, 1));
+            self.link(Port.init(w, 1), Port.init(x, 2));
+
+            first.clear();
+            second.clear();
+        }
+    }
 };
 
 pub fn main() !void {
+    var gpa = std.heap.page_allocator;
+    var net = try Network.init(&gpa);
+
+    const r1 = Agent.new_dummy(1);
+    const r2 = Agent.new_dummy(2);
+    const r3 = Agent.new_dummy(3);
+    const r4 = Agent.new_dummy(4);
+
+    const r1i = try net.add(r1);
+    const r2i = try net.add(r2);
+    const r3i = try net.add(r3);
+    const r4i = try net.add(r4);
+
     const a = Agent{
         .payload = 0,
         .tag = .con,
-        .ports = [_]Port{Port{ .index = 0, .port = 0 }} ** 4,
+        .ports = [_]Port{Port{ .index = 0, .port = 0 }} ** MAX_PORTS,
     };
 
     const b = Agent{
         .payload = 0,
         .tag = .dup,
-        .ports = [_]Port{Port{ .index = 0, .port = 0 }} ** 4,
+        .ports = [_]Port{Port{ .index = 0, .port = 0 }} ** MAX_PORTS,
     };
 
-    var gpa = std.heap.page_allocator;
-    var net = try Network.init(&gpa);
-
-    const aidx = try net.add(a);
-    const bidx = try net.add(b);
+    const ai = try net.add(a);
+    const bi = try net.add(b);
 
     net.link(Port{
-        .index = aidx,
+        .index = ai,
         .port = 0,
-    }, Port{ .index = bidx, .port = 0 });
+    }, Port{ .index = bi, .port = 0 });
 
-    const cut = net.find_cut(aidx);
-    std.debug.print("Hello, world! {?}\n", .{cut});
+    net.link(Port.init(r1i, 0), Port.init(ai, 1));
+    net.link(Port.init(r2i, 0), Port.init(ai, 2));
+    net.link(Port.init(r3i, 0), Port.init(bi, 1));
+    net.link(Port.init(r4i, 0), Port.init(bi, 2));
+
+    for (net.agents.items) |xxx| {
+        std.debug.print("{}\n", .{xxx});
+    }
+    std.debug.print("\n", .{});
+
+    const cut = net.find_cut(ai) orelse unreachable;
+    std.debug.print("{}\n", .{cut});
+
+    try net.reduce(cut.first, cut.second);
+
+    for (net.agents.items) |xxx| {
+        std.debug.print("{}\n", .{xxx});
+    }
 }
