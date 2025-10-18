@@ -1,0 +1,15 @@
+.{
+    .version = "0.0.0",
+    .name = .trick,
+    .fingerprint = 0xd8f0a91e93c58706,
+    .minimum_zig_version = "0.15.2",
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        // For example...
+        //"LICENSE",
+        //"README.md",
+    },
+}
